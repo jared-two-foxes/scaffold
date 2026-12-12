@@ -13,12 +13,14 @@ from ticket_pipeline.lib import state_store
 from ticket_pipeline.lib.task_reset import ResetPlan, apply_reset, plan_reset
 
 
-def _parser() -> argparse.ArgumentParser:
+def _parser(prog: str | None = None) -> argparse.ArgumentParser:
+    command = prog or "scaffold clean"
     parser = argparse.ArgumentParser(
+        prog=prog,
         description="Close Scaffold features (ledgers are kept; not Git or source files).",
         epilog=(
-            "Examples: scaffold clean --feature SA-585 --dry-run; "
-            "scaffold clean --feature SA-585; scaffold clean --all --yes"
+            f"Examples: {command} --feature SA-585 --dry-run; "
+            f"{command} --feature SA-585; {command} --all --yes"
         ),
     )
     scope = parser.add_mutually_exclusive_group(required=True)
@@ -55,8 +57,8 @@ def _confirm() -> bool:
     return sys.stdin.readline().strip() == "yes"
 
 
-def main() -> None:
-    args = _parser().parse_args()
+def main(*, prog: str | None = None) -> None:
+    args = _parser(prog).parse_args()
     try:
         plan = plan_reset(feature_id=args.feature, all_features=args.all)
         _show_plan(plan)
@@ -78,7 +80,7 @@ def main() -> None:
             f"and {applied.total_tasks} task/issue record(s) (ledgers retained)."
         )
     except (ValueError, OSError) as exc:
-        print(f"scaffold clean: {exc}", file=sys.stderr)
+        print(f"{prog or 'scaffold clean'}: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except KeyboardInterrupt:
         print("\nReset cancelled; state unchanged.", file=sys.stderr)

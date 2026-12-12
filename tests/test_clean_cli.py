@@ -50,10 +50,10 @@ def open_ids(workspace):
     return sorted(led.state["id"] for led in ledger.all_open())
 
 
-def invoke(workspace, *args, input_text=None):
+def invoke(workspace, *args, input_text=None, command=("clean",)):
     """Call the real dispatch in a separate process, with no controlling TTY."""
     return subprocess.run(
-        [sys.executable, "-m", "scaffold_cli.cli", "clean", *args],
+        [sys.executable, "-m", "scaffold_cli.cli", *command, *args],
         cwd=workspace,
         input=input_text,
         capture_output=True,
@@ -90,11 +90,12 @@ def test_clean_help_describes_both_reset_scopes(workspace):
     assert not (workspace / ".scaffold").exists()
 
 
-def test_dry_run_previews_feature_and_never_changes_anything(workspace):
+@pytest.mark.parametrize("command", [("clean",), ("feature", "close")])
+def test_dry_run_previews_feature_and_never_changes_anything(workspace, command):
     initialize("F1", "F2")
     before = snapshot_ledgers(workspace)
 
-    result = invoke(workspace, "--feature", "F1", "--dry-run", input_text="yes\n")
+    result = invoke(workspace, "--feature", "F1", "--dry-run", input_text="yes\n", command=command)
 
     assert result.returncode == 0, result.stderr
     assert "feature F1" in result.stdout
@@ -120,7 +121,8 @@ def test_dry_run_all_is_never_destructive_even_with_yes(workspace):
     assert snapshot_ledgers(workspace) == before
 
 
-def test_yes_scoped_clean_closes_only_that_feature_and_deletes_nothing(workspace):
+@pytest.mark.parametrize("command", [("clean",), ("feature", "close")])
+def test_yes_scoped_clean_closes_only_that_feature_and_deletes_nothing(workspace, command):
     initialize("F1", "F2")
     before = snapshot_ledgers(workspace)
     git_marker = workspace / ".git" / "HEAD"
@@ -135,7 +137,7 @@ def test_yes_scoped_clean_closes_only_that_feature_and_deletes_nothing(workspace
     lock_path = workspace / ".scaffold" / ".tasks.lock"
     lock_before = lock_path.read_bytes()
 
-    result = invoke(workspace, "--feature", "F1", "--yes")
+    result = invoke(workspace, "--feature", "F1", "--yes", command=command)
 
     assert result.returncode == 0, result.stderr
     assert "Closed 1 feature(s) and 1 task/issue" in result.stdout
@@ -193,11 +195,12 @@ def test_interactive_decline_or_eof_preserves_state(workspace, monkeypatch, answ
     assert snapshot_ledgers(workspace) == before
 
 
-def test_noninteractive_input_cannot_confirm_without_yes_flag(workspace):
+@pytest.mark.parametrize("command", [("clean",), ("feature", "close")])
+def test_noninteractive_input_cannot_confirm_without_yes_flag(workspace, command):
     initialize("F1")
     before = snapshot_ledgers(workspace)
 
-    result = invoke(workspace, "--all", input_text="yes\n")
+    result = invoke(workspace, "--all", input_text="yes\n", command=command)
 
     assert result.returncode == 1
     assert "Confirmation requires a terminal" in result.stderr

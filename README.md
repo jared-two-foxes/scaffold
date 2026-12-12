@@ -14,16 +14,34 @@ pip install -e .
 
 ```bash
 scaffold --help
-scaffold summary --feature SA-123
-scaffold issue --feature SA-123 --task SA-123
-scaffold design-select --feature SA-123
-scaffold select --feature SA-123
+scaffold feature --help
+scaffold feature list
+scaffold feature summary --feature SA-123
+scaffold issue show --feature SA-123 --task SA-123
+scaffold design select --feature SA-123
+scaffold issue select --feature SA-123
 scaffold requirements --feature SA-123 [--requirement REQ-1 ...] [--unmapped]
 ```
 
-The task commands above inspect an already-initialized feature. Initialize a new
-feature using `scaffold init --feature SA-123 --input -` with the complete
-JSON contract described below. The retired `stack` and `status` CLI commands
+Use `scaffold feature init --feature SA-123 --input -` with the JSON contract
+below to create a feature. Use `scaffold <group> --help` to explore `feature`,
+`design`, or `issue`. Delivery bookkeeping and full-state diagnostics are under
+`scaffold internal --help`.
+
+Existing flat commands still work with the same options and JSON responses.
+For example, `summary` is also `feature summary`, `design-select` is also
+`design select`, and `issue --feature F --task T` is also
+`issue show --feature F --task T`. Use `issue show --help` for the detail query;
+`issue --help` now shows the whole group.
+
+The old `next` and `design-next` commands still work but are no longer listed in
+help. Removal is deferred until after a compatibility release has shipped and
+remaining consumers have been checked. Migrate to `issue select` and
+`design select`, respectively. When migrating a script, update its
+JSON handling: the old selectors return `feature` and `task`; the scoped
+selectors return `summary` and `context`.
+
+The retired `stack` and `status` CLI commands
 are not supported. Historic `.scaffold/.criteria-stack.json` and
 `.scaffold/.criteria-stack.lock` files are left untouched, not imported or
 deleted; current task operations use the ledger under `.scaffold/features/` and
@@ -265,24 +283,25 @@ Rules Scaffold enforces on the ledger:
   accounted for, so a squash-merge commit is never part of it.
 
 Scaffold cannot see Git. Pi confirms every commit, tree and ancestry before appending.
-`scaffold features` lists open feature instances (`id`, `instance_id`, `phase`, `validation_status`,
+`scaffold feature list` lists open feature instances (`id`, `instance_id`, `phase`, `validation_status`,
 `tasks`) for callers that do not know feature ids.
 
 ## Closing a feature
 
-`scaffold clean` **no longer deletes anything**. It appends a `feature-close` entry to the
+`scaffold feature close` (also available as `scaffold clean`) does not delete
+anything. It appends a `feature-close` entry to the
 ledger of each selected open feature instance. A closed instance accepts no more work and is
 reported as unknown; `init` of the same feature id then starts a fresh instance, and the closed
 ledger stays on disk for audit. It does not undo implementation, Git commits, branches or
 worktrees, and it does not authorize continuing any Pi workflow.
 
 ```sh
-scaffold clean --feature SA-123 --dry-run  # preview selected feature and task counts
-scaffold clean --feature SA-123            # interactive: type "yes" to confirm
-scaffold clean --feature SA-123 --yes      # explicit unattended authorization
-scaffold clean --all --dry-run             # preview every open feature
-scaffold clean --all                       # interactive: close every open feature
-scaffold clean --all --yes                 # explicit unattended close
+scaffold feature close --feature SA-123 --dry-run  # preview selected feature and task counts
+scaffold feature close --feature SA-123            # interactive: type "yes" to confirm
+scaffold feature close --feature SA-123 --yes      # explicit unattended authorization
+scaffold feature close --all --dry-run             # preview every open feature
+scaffold feature close --all                       # interactive: close every open feature
+scaffold feature close --all --yes                 # explicit unattended close
 ```
 
 Exactly one target (`--feature ID` or `--all`) is required. Dry-run never changes anything.
@@ -302,17 +321,17 @@ v1 ledgers are refused (see Schema cutover).
 Definitions may include `origin: {kind: "ticket"|"design"|"review"|"discovery",
 reference: "<issue or retained evidence>"}`.
 
-Design proceeds downward. `scaffold design-next --feature F` selects an undesigned
-issue below an approved parent/prerequisite contract. Use `decompose` for immediate
-children, then `design-record --feature F --task ID --input -` with
+Design proceeds downward. `scaffold design select --feature F` selects an undesigned
+issue below an approved parent/prerequisite contract. Use `design decompose` for immediate
+children, then `design record --feature F --task ID --input -` with
 `{summary, verification, approval, disposition: "leaf"|"decomposed"}`. The record
 binds its children and is content addressed. Callers must obtain actual user
-confirmation: Scaffold validates structure, not consent. `design-finish` refuses
+confirmation: Scaffold validates structure, not consent. `design finish` refuses
 unapproved nodes and transitions the entire graph to implementation. No `start`
 or `complete` is accepted in the design phase.
 
-Implementation uses `next`, `start`, evidence-bound `complete`, and native Pi Git
-checkpoints. `checkpoint-record --task ID --input -` records
+Implementation uses `issue select`, `issue start`, evidence-bound `issue complete`,
+and native Pi Git checkpoints. `internal checkpoint-record --task ID --input -` records
 `{commit, parent, tree, reference}` after Pi authenticates the actual checkpoint. It is
 bookkeeping that keeps the history chain consistent, not Git or proof of verification. Selection/start pauses until every completed issue has a recorded
 checkpoint. Parents become eligible after children and require their own evidence
@@ -342,15 +361,15 @@ state transitions; Pi authenticates external Conductor receipts and Git checkpoi
 
 ### Scoped queries for small model contexts
 
-`scaffold summary --feature F` returns identity, phase, status counts, revision and a
-SHA-256 state digest. `scaffold issue --feature F --task ID` returns the issue's current
+`scaffold feature summary --feature F` returns identity, phase, status counts, revision and a
+SHA-256 state digest. `scaffold issue show --feature F --task ID` returns the issue's current
 contract/design, ancestors, direct and inherited prerequisites, immediate children
 and completion references. It excludes full histories, sibling bodies and previous
-design transcripts. `scaffold select` and `scaffold design-select` use exactly the same
-selection rules as next/design-next, but return that scoped context or null plus
-summary. All four are read-only and preserve state bytes; null never means verified
-completion. Scope size follows the relevant contracts, not an arbitrary text cutoff.
-Full list is retained for explicit diagnostics and native integrity checks.
+design transcripts. `scaffold issue select` and `scaffold design select` return that scoped
+context or null, plus summary. All four are read-only and preserve state bytes; null never
+means verified completion. Scope size follows the relevant contracts, not an arbitrary text
+cutoff. `scaffold internal snapshot` (flat `list`) returns full state for explicit diagnostics
+and native integrity checks.
 
 Pi persists its issue handoffs in local Git metadata, binding these query results
 to current graph/Git/receipt state. Scaffold neither authenticates those receipts nor

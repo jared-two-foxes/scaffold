@@ -67,12 +67,22 @@ def test_scoped_cli_issue_and_selection_are_json_and_read_only(tmp_path):
     cli(tmp_path, "init", "--feature", "F1", "--input", "-", payload=FEATURE)
     (state_path,) = (tmp_path / ".scaffold/features").glob("F1.*/ledger.jsonl")
     before = state_path.read_bytes()
-    summary = cli(tmp_path, "summary", "--feature", "F1")["summary"]
+    feature = ("--feature", "F1")
+    summary = cli(tmp_path, "summary", *feature)["summary"]
     assert summary["phase"] == "design"
-    assert cli(tmp_path, "design-select", "--feature", "F1")["context"]["issue"]["id"] == "F1"
-    assert (
-        cli(tmp_path, "issue", "--feature", "F1", "--task", "F1")["context"]["feature"] == summary
-    )
+    assert cli(tmp_path, "feature", "summary", *feature)["summary"] == summary
+    scoped = cli(tmp_path, "design", "select", *feature)
+    assert scoped == cli(tmp_path, "design-select", *feature)
+    legacy = cli(tmp_path, "design-next", *feature)
+    assert set(legacy) == {"schema_version", "feature", "task"}
+    assert set(scoped) == {"schema_version", "summary", "context"}
+    assert scoped["context"]["issue"]["id"] == legacy["task"]["id"] == "F1"
+    issue = (*feature, "--task", "F1")
+    shown = cli(tmp_path, "issue", "show", *issue)
+    assert cli(tmp_path, "issue", *issue) == shown
+    assert shown["context"]["feature"] == summary
+    assert cli(tmp_path, "issue", "select", *feature) == cli(tmp_path, "select", *feature)
+    assert cli(tmp_path, "next", *feature)["task"] is None
     assert state_path.read_bytes() == before
 
 
