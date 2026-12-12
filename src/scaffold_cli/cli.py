@@ -113,11 +113,12 @@ def main() -> None:
 
     name, rest = argv[0], argv[1:]
     if name in _GROUPS:
-        if not rest or (len(rest) == 1 and rest[0] in _HELP):
+        if (not rest and name != "issue") or (len(rest) == 1 and rest[0] in _HELP):
             _print_group_help(name)
             sys.exit(0)
-        # 'issue' is also the flat detail query. Its options start with a dash.
-        if name == "issue" and rest[0].startswith("-"):
+        # 'issue' is also the flat detail query. Keep its legacy parser for
+        # bare invocations (missing arguments) and option-first use.
+        if name == "issue" and (not rest or rest[0].startswith("-")):
             _dispatch(name, rest)
             return
         _, commands = _GROUPS[name]

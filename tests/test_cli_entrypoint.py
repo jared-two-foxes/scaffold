@@ -8,6 +8,45 @@ from scaffold_cli import cli
 from ticket_pipeline import tasks
 from ticket_pipeline.tasks import TASK_ACTIONS
 
+# Public expectations, intentionally independent of the implementation registry.
+GROUPED_ROUTES = [
+    ("feature", "list", "features"),
+    ("feature", "init", "init"),
+    ("feature", "summary", "summary"),
+    ("feature", "close", "clean"),
+    ("design", "select", "design-select"),
+    ("design", "add", "add"),
+    ("design", "decompose", "decompose"),
+    ("design", "record", "design-record"),
+    ("design", "finish", "design-finish"),
+    ("design", "reopen", "design-reopen"),
+    ("design", "revise", "design-revise"),
+    ("issue", "show", "issue"),
+    ("issue", "select", "select"),
+    ("issue", "start", "start"),
+    ("issue", "complete", "complete"),
+    ("issue", "block", "block"),
+    ("issue", "fail", "fail"),
+    ("issue", "retry", "retry"),
+    ("internal", "snapshot", "list"),
+    ("internal", "direction-approve", "direction-approve"),
+    ("internal", "issue-resume", "issue-resume"),
+    ("internal", "checkpoint-record", "checkpoint-record"),
+    ("internal", "delivery-record", "delivery-record"),
+    ("internal", "attempt-record", "attempt-record"),
+    ("internal", "evidence-record", "evidence-record"),
+    ("internal", "evidence-equivalence", "evidence-equivalence"),
+    ("internal", "history-foreign", "history-foreign"),
+    ("internal", "history-rewrite", "history-rewrite"),
+    ("internal", "validation-start", "validation-start"),
+    ("internal", "validation-record", "validation-record"),
+    ("internal", "validation-invalidate", "validation-invalidate"),
+    ("internal", "validation-accept", "validation-accept"),
+    ("internal", "failure-record", "failure-record"),
+    ("internal", "artifact-put", "artifact-put"),
+    ("internal", "artifact-get", "artifact-get"),
+]
+
 
 @pytest.mark.parametrize("args", [[], ["--help"]])
 def test_top_level_help_lists_only_groups_and_requirements(monkeypatch, capsys, args):
@@ -72,8 +111,22 @@ def test_top_level_task_help_uses_action_schema(monkeypatch, capsys):
     assert "summary" in out
 
 
+def test_bare_issue_preserves_flat_missing_arguments_failure(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["scaffold", "issue"])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 2
+    assert "the following arguments are required: --feature, --task" in capsys.readouterr().err
+
+
 def test_grouped_routes_cover_all_supported_actions_except_documented_exceptions():
-    aliases = [action for _, commands in cli._GROUPS.values() for action, _ in commands.values()]
+    actual = {
+        (group, member)
+        for group, (_, commands) in cli._GROUPS.items()
+        for member in commands
+    }
+    assert actual == {(group, member) for group, member, _ in GROUPED_ROUTES}
+    aliases = [action for _, _, action in GROUPED_ROUTES]
     assert len(aliases) == len(set(aliases))
     assert set(aliases) == (set(TASK_ACTIONS) - {"requirements", "next", "design-next"}) | {
         "features", "clean"
@@ -110,10 +163,28 @@ def test_unknown_group_member_does_not_dispatch(monkeypatch, capsys):
     assert "scaffold design: unknown subcommand 'close'" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize(
-    ("group", "member"),
-    [(group, member) for group, (_, commands) in cli._GROUPS.items() for member in commands],
-)
+@pytest.mark.parametrize(("group", "member", "action"), GROUPED_ROUTES)
+def test_grouped_routes_forward_expected_action_and_options(monkeypatch, group, member, action):
+    calls = []
+
+    class DummyModule:
+        @staticmethod
+        def main(*, prog):
+            calls.append((sys.argv[:], prog))
+
+    def load_module(name):
+        assert name == ("ticket_pipeline.clean" if action == "clean" else "ticket_pipeline.tasks")
+        return DummyModule
+
+    options = ["--feature", "F", "--input", "-"]
+    monkeypatch.setattr(cli.importlib, "import_module", load_module)
+    monkeypatch.setattr(sys, "argv", ["scaffold", group, member, *options])
+    cli.main()
+    expected = ["scaffold clean"] if action == "clean" else ["scaffold", action]
+    assert calls == [([*expected, *options], f"scaffold {group} {member}")]
+
+
+@pytest.mark.parametrize("group, member", [(group, member) for group, member, _ in GROUPED_ROUTES])
 def test_grouped_leaf_help_uses_grouped_path(monkeypatch, capsys, group, member):
     monkeypatch.setattr(sys, "argv", ["scaffold", group, member, "--help"])
     with pytest.raises(SystemExit) as exc:
