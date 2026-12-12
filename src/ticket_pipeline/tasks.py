@@ -7,7 +7,6 @@ from pathlib import Path
 
 from ticket_pipeline.lib.task_store import list_features, operate
 
-
 TASK_ACTIONS = (
     "summary",
     "issue",
@@ -48,11 +47,11 @@ TASK_ACTIONS = (
 )
 
 
-def main() -> None:
+def main(*, prog: str | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     for action in TASK_ACTIONS:
-        command = commands.add_parser(action)
+        command = commands.add_parser(action, prog=prog if sys.argv[1:2] == [action] else None)
         command.add_argument("--feature", required=True)
         if action in {
             "issue",
@@ -108,7 +107,12 @@ def main() -> None:
             )
         if action in {"block", "fail", "retry"}:
             command.add_argument("--reason", required=True)
-    commands.add_parser("features", help="List open feature instances (id, phase, validation)")
+    commands.add_parser(
+        "features",
+        prog=prog,
+        help="List open feature instances (id, phase, validation)",
+        description="List open feature instances (id, phase, validation)",
+    )
     args = parser.parse_args()
     if args.action == "features":
         try:
