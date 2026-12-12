@@ -35,8 +35,9 @@ For example, `summary` is also `feature summary`, `design-select` is also
 `issue --help` now shows the whole group.
 
 The old `next` and `design-next` commands still work but are no longer listed in
-help. Migrate to `issue select` and `design select`, respectively, before the old
-selectors are removed in a later release. When migrating a script, update its
+help. Removal is deferred until after a compatibility release has shipped and
+remaining consumers have been checked. Migrate to `issue select` and
+`design select`, respectively. When migrating a script, update its
 JSON handling: the old selectors return `feature` and `task`; the scoped
 selectors return `summary` and `context`.
 
