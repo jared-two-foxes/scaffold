@@ -167,6 +167,8 @@ def contract(task):
     if task.get("designs"):
         result["design"] = copy.deepcopy(task["designs"][-1])
     completion = next((h["evidence"] for h in reversed(task["history"]) if "evidence" in h), None)
+    if task.get("attestations"):
+        result["latest_attestation"] = copy.deepcopy(task["attestations"][-1])
     if completion:
         result["completion"] = {k: completion[k] for k in ("result", "source", "reference")}
     return result

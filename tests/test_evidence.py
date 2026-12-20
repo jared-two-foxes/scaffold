@@ -222,7 +222,7 @@ def test_failed_attempt_and_superseded_pass_are_rejected_and_stay_unresolved(mul
     # The first attempt's own association (recorded when it was current) is now stale history.
     stale = [e for e in feature()["evidence"] if e["receipt"] == first]
     assert stale and status()["obligations"][0]["status"] == "unresolved"
-    with pytest.raises(ValueError, match="Completion needs evidence"):
+    with pytest.raises(ValueError, match="latest recorded PASSED attempt"):
         operate("complete", "F1", {**evidence("a"), "reference": first}, "a")
     operate("complete", "F1", {**evidence("a"), "reference": second}, "a")
     assert status()["obligations"][0]["records"] == 2

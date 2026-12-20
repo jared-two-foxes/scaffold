@@ -328,7 +328,8 @@ def operate(
             elif action in direction.ACTIONS:
                 direction.approve(feature, payload)
             elif action in attempts.ACTIONS:
-                attempts.record(feature, task_id, payload)
+                if attempts.record(feature, task_id, payload):
+                    conditions.record_attempt(led, feature, tasks[task_id], payload)
             elif action == "evidence-record":
                 evidence.record(feature, task_id, payload)
             elif action == "evidence-equivalence":
@@ -350,6 +351,11 @@ def operate(
             commit()
             return {"schema_version": VERSION, "feature": feature_validation.view(feature)}
         if action in issue_workflow.ACTIONS:
+            if action == "checkpoint-record" and tasks.get(task_id, {}).get("status") == "completed":
+                task = tasks[task_id]
+                conditions.require_completion(
+                    led, feature, task, task["history"][-1]["evidence"], historical=True
+                )
             previous_feature = copy.deepcopy(feature)
             selected = issue_workflow.transition(feature, action, payload, task_id, _event)
             if action != "design-next" and feature != previous_feature:
@@ -366,7 +372,7 @@ def operate(
             return result
         issue_workflow.guard(feature, action, task_id)
         if action in feature_validation.ACTIONS:
-            feature_validation.transition(feature, action, payload)
+            feature_validation.transition(feature, action, payload, led)
             commit()
             return {
                 "schema_version": state["schema_version"],
@@ -409,10 +415,7 @@ def operate(
                     if task["history"][-1]["evidence"] != payload:
                         raise ValueError("Task already completed with different evidence")
                     return {"schema_version": state["schema_version"], "task": copy.deepcopy(task)}
-                if not attempts.passed(task, payload["reference"]):
-                    raise ValueError(
-                        "Completion must cite the receipt of a recorded PASSED attempt of this task"
-                    )
+                conditions.require_completion(led, feature, task, payload)
                 if status != "in_progress" or not _ready(task, tasks):
                     raise ValueError("Completion requires in_progress and completed prerequisites")
                 evidence.require_for_completion(feature, task_id, payload["reference"])

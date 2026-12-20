@@ -4,7 +4,7 @@ Scaffold is a deterministic task-management CLI for:
 
 - Persisting recursive, dependency-aware feature tasks and supplied verification records
 
-[Conditions, attestations and evidence preview](docs/conditions-and-attestations.md) (BOT-179)
+[Conditions, attestations and evidence](docs/conditions-and-attestations.md) (BOT-179)
 
 ## Installation
 
@@ -242,9 +242,10 @@ Rules Scaffold enforces on the ledger:
 - `direction-approve --input -` takes `{scope_digest, capabilities?}`. Scaffold computes the
   digest of the feature definition and its instance (returned as `direction_scope`) and rejects
   a mismatch. `start` is refused until the approval matches.
-- `attempt-record --task T --input -` takes `{attempt, status, receipt, base, tree}` for the
-  active task. Attempts are sequential and idempotent. `complete` must cite the `receipt` of a
-  recorded `PASSED` attempt of that task.
+- `attempt-record --task T --input -` takes `{attempt, status, receipt, base, tree, issuer?}` for the
+  active task. Attempts are sequential and idempotent. `complete` must cite the latest
+  recorded attempt of that task. It must have passed and match the active revision, base,
+  and declared issuer. The task's `attestations` retain prior attempts.
 - `checkpoint-record --task T --input -` takes `{commit, parent, tree, reference}`. `parent`
   must equal the ledger's recorded history `head`; checkpoints therefore form one chain from the
   original baseline.
@@ -263,15 +264,13 @@ Rules Scaffold enforces on the ledger:
   `list` shows the last 20 as `failures` and the total as `failure_count`.
 - `validation-start` requires the validated `head` to equal the ledger's recorded head, so the
   ledger accounts for every commit, and the validated `baseline` to equal the ledger's `base`.
-- `validation-record` takes one of two result kinds, chosen by `schema`. `pi.feature-validation/v1`
-  is a reviewed validation: PASSED requires an APPROVED independent `review.result/v1` and the feature
-  becomes `verified`. `pi.feature-checks/v1` is a checks-only result: PASSED requires the same
-  successful, meaningful build/test checks but `review` must be `null`, and the feature becomes
-  `checked`. `checked` means the full build/test run passed; it never means the feature was reviewed as
-  a whole, and a checks-only result that carries a review is rejected. `NEEDS_DESIGN` and `BLOCKED`
-  map to `failed` and `blocked` for both kinds. Either result is invalidated by any later graph or
-  history change (the status returns to `implementing` or `awaiting_validation`), and a later reviewed
-  validation of the same head supersedes `checked`.
+  Supply `policy` with an issuer, result schema, ordered check names and a boolean review flag.
+  An identical retry must preserve this policy.
+- `validation-record` checks the recorded policy. Passing all meaningful checks yields
+  `checked` for checks alone or `verified` when the required independent review also approved
+  the exact range. A checks-only result cannot carry a review. The finished event retains
+  the result and its attestation. Legacy starts without policy retain the schema 3 rules.
+  Graph or history changes invalidate the result.
 - `validation-accept` records the user's sign-off on the **current** `checked` or `verified` result,
   and the feature's `validation_status` becomes `accepted`. The payload is `{attempt_id, binding,
   approval, note?}`: `binding` must equal exactly what was validated (head, tree and graph revision),
