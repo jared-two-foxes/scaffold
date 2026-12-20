@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 
 from ticket_pipeline.lib import (
     attempts,
+    conditions,
     coverage,
     delivery,
     direction,
@@ -193,6 +194,7 @@ def operate(
         | issue_workflow.ACTIONS
         | scoped_queries.ACTIONS
         | {
+            "condition-preview",
             "init",
             "add",
             "list",
@@ -303,6 +305,8 @@ def operate(
                 "summary": scoped_queries.summary(feature),
                 "context": scoped_queries.issue(feature, selected["id"]) if selected else None,
             }
+        if action == "condition-preview":
+            return {"schema_version": VERSION, "preview": conditions.preview(led, feature, payload)}
         if action in ARTIFACT_ACTIONS:
             if action == "artifact-put":
                 # Keep the writer's key order: clients that re-serialize a retained object to

@@ -44,6 +44,7 @@ TASK_ACTIONS = (
     "failure-record",
     "artifact-put",
     "artifact-get",
+    "condition-preview",
 )
 
 
@@ -96,6 +97,7 @@ def main(*, prog: str | None = None) -> None:
             "failure-record",
             "artifact-put",
             "artifact-get",
+            "condition-preview",
         }:
             command.add_argument("--input", required=True, help="JSON file, or - for stdin")
         if action == "requirements":
