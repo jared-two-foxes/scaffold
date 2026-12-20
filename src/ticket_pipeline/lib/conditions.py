@@ -140,3 +140,74 @@ def preview(store: ledger.Ledger, feature: dict, payload: object) -> str:
     ):
         raise ValueError("Stale or mismatched revision manifest")
     return project(store, active, map(Attestation.parse, row["history"]))
+
+
+def attest(store, feature, task_id, name, generation, bindings, issuer, outcome, reference):
+    """Freeze the graph and consumer bindings at admission under the ledger lock."""
+    subject = Subject(feature["id"], feature["workflow"]["instance_id"], task_id)
+    manifest = {
+        "subject": asdict(subject),
+        "id": name,
+        "task_revision": feature.get("task_revision", 0),
+        "direction_scope": direction.definition_digest(feature),
+        "generation": generation,
+        "definition": name,
+        "required_set_version": SCHEMA,
+        "bindings": bindings,
+    }
+    revision = "sha256:" + store.put_artifact(ledger.canonical(manifest))
+    condition = Condition(subject, name, revision)
+    claim = Attestation(condition, issuer, outcome, (reference,))
+    return {**asdict(claim), "evidence": list(claim.evidence)}
+
+
+def record_attempt(store, feature, task, attempt):
+    claim = attest(
+        store,
+        feature,
+        task["id"],
+        "task-verification",
+        attempt["attempt"],
+        {"base": attempt["base"], "tree": attempt["tree"], "design": task.get("designs", [])},
+        attempt.get("issuer", "attempt-record"),
+        "passed" if attempt["status"] == "PASSED" else "failed",
+        attempt["receipt"],
+    )
+    task.setdefault("attestations", []).append(claim)
+
+
+def require_completion(store, feature, task, evidence, *, historical=False):
+    """Completed tasks retain their original graph revision as later tasks advance."""
+    reference = evidence["reference"]
+    attempts = task.get("attempts", [])
+    if not attempts or attempts[-1]["status"] != "PASSED" or attempts[-1]["receipt"] != reference:
+        raise ValueError("Completion must cite the latest recorded PASSED attempt of this task")
+    attempt = attempts[-1]
+    if not historical and attempt["base"] != feature["head"]:
+        raise ValueError("Attempt base no longer matches the ledger head")
+    if "issuer" in attempt and attempt["issuer"] != evidence["source"]:
+        raise ValueError("Completion issuer mismatch")
+    if "attestations" not in task and "issuer" not in attempt:
+        # Pre-v1 attempts retain their structural receipt checks without inventing claims.
+        store.get_artifact(refs.artifact_name(reference))
+        return
+    if not task.get("attestations"):
+        raise ValueError("Missing task verification attestation")
+    claim = Attestation.parse(task["attestations"][-1])
+    active = claim.condition
+    manifest = json.loads(store.get_artifact(refs.artifact_name(active.revision)))
+    if (
+        active.subject != Subject(feature["id"], feature["workflow"]["instance_id"], task["id"])
+        or active.id != "task-verification"
+        or claim.evidence != (reference,)
+        or claim.issuer != attempt.get("issuer", "attempt-record")
+        or manifest["subject"] != asdict(active.subject)
+        or manifest["id"] != active.id
+        or manifest["direction_scope"] != direction.definition_digest(feature)
+        or manifest["generation"] != attempt["attempt"]
+        or manifest["bindings"]
+        != {"base": attempt["base"], "tree": attempt["tree"], "design": task.get("designs", [])}
+        or (not historical and manifest["task_revision"] != feature.get("task_revision", 0))
+        or project(store, active, [claim]) != "satisfied"
+    ):
+        raise ValueError("Stale or mismatched task verification attestation")

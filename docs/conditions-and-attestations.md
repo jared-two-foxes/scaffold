@@ -1,6 +1,6 @@
 # Conditions, attestations and evidence
 
-BOT-179 · Version 1 read-only preview. Existing completion rules remain unchanged.
+BOT-179 · Version 1 ledger integration (BOT-180).
 [Executable examples](../tests/test_condition_contract.py) exercise the proposed
 read model against real Scaffold artifacts.
 
@@ -92,16 +92,36 @@ claims, grants no approval and has no effect on delivery.
    required set cannot authorize delivery. Keep graph readiness, task completion,
    checkpoints and explicit human acceptance as separate prerequisites.
 
-## Migration in BOT-180
+## Ledger integration and upgrade
 
-Keep original ledger entries and artifacts readable. Derive subject from
-feature id, workflow.instance_id and task id. Map task history references
-only after the consumer verifies their binding and authority. Request fresh
-evidence for ambiguous records. Never infer a pass from a provider name.
+The existing commands persist claims in the same locked transaction as each
+attempt or finished validation. A new attempt allocates a revision bound to
+the current graph, task design, base, tree and attempt number. Its outcome
+is passed only for a successful attempt. Failed and blocked attempts supersede
+prior successes. Replaying the same attempt appends nothing. Read the complete
+history with `list` or the latest recorded claim with `issue show` under
+`latest_attestation`. This field describes a historical observation. Completion
+rechecks freshness and the artifact bytes. Once completed, a task keeps its
+original revision as other tasks proceed. Rewrites still require the existing
+history and requirement equivalence checks.
 
-Run the new projection alongside feature_validation.eligible and compare
-decisions before switching writers and readers together. Test two providers
-against equivalent inputs. Preserve requirement coverage and the distinction
-between checks only (checked), independent review plus checks (verified) and
-explicit acceptance (accepted). A retained operator decision grants no approval.
-Keep the existing gates authoritative until migration tests demonstrate parity.
+Supply the following additional field in a validation-start request.
+
+```json
+{"policy":{"issuer":"example","schema":"example.result/v1","checks":["compile","suite"],"review":true}}
+```
+
+The issuer chooses the plan before checks run. The validation result must
+match its schema and ordered checks. A reviewed pass requires an approval
+bound to the same baseline and head. The finished event carries an aggregate
+attestation whose manifest includes the intent and policy. Acceptance checks
+that attestation again and still requires a separate user approval artifact.
+
+Upgrade Scaffold first. Old attempts omit issuer and keep their recorded
+completion source. Already persisted attempts without claims are checked
+against the latest passing receipt without fabricating provenance. Old
+validation intents retain the two historical schemas and review rules in
+`validation_policy.legacy` and its compatibility checks. No existing ledger
+entry is rewritten. Consumers must still verify the retained receipts before
+acting. Direct ledger writes and self-declared issuer names do not establish
+trust.

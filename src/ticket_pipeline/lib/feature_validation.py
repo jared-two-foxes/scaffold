@@ -1,21 +1,15 @@
-"""Feature validation associations; the native Pi gate authenticates execution evidence."""
+"""Feature validation associations; the caller authenticates execution evidence."""
 
 import copy
 import re
 from datetime import UTC, datetime
 
-from ticket_pipeline.lib import direction, evidence as requirement_evidence, refs
+from ticket_pipeline.lib import conditions, direction, refs, validation_policy
+from ticket_pipeline.lib import evidence as requirement_evidence
 
 ACTIONS = {"validation-start", "validation-record", "validation-invalidate", "validation-accept"}
 SHA = re.compile(r"[a-f0-9]{40}\Z")
 REF = re.compile(r"sha256:[a-f0-9]{64}\Z")
-# Two kinds of final result. A reviewed validation carries an APPROVED independent review and a PASSED
-# result is "verified". A checks-only result carries no review at all and a PASSED result is only
-# "checked": the full build/test run passed with meaningful output, but nothing reviewed the feature
-# as a whole. The distinct status keeps that difference visible instead of faking a review.
-VALIDATION_SCHEMA = "pi.feature-validation/v1"
-CHECKS_SCHEMA = "pi.feature-checks/v1"
-PASSED_STATUS = {VALIDATION_SCHEMA: "verified", CHECKS_SCHEMA: "checked"}
 BINDING = {"feature_id", "design_ref", "baseline", "head", "tree", "branch", "task_revision", "plan_digest"}
 
 
@@ -24,7 +18,7 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def eligible(feature):
+def eligible(feature, store):
     require(feature["workflow"]["phase"] == "implement", "Finish issue graph design first")
     require(all(t.get("checkpoint") for t in feature["tasks"].values()), "Every issue needs a checkpoint")
     tasks = feature["tasks"]
@@ -35,11 +29,13 @@ def eligible(feature):
         require(
             evidence.get("feature_id") == feature["id"]
             and evidence.get("task_id") == task["id"]
-            and evidence.get("source") == "conductor"
+            and evidence.get("source")
+            and evidence.get("reference") == task["checkpoint"]["reference"]
             and evidence.get("result") == "PASSED"
             and bool(evidence.get("reference")),
-            "Missing task-bound successful Conductor evidence",
+            "Missing task-bound successful evidence",
         )
+        conditions.require_completion(store, feature, task, evidence, historical=True)
     requirement_evidence.require_satisfied(feature)
 
 
@@ -70,7 +66,7 @@ ACCEPTABLE = {"checked", "verified"}
 NOTE_LIMIT = 500
 
 
-def _accept(feature, validation, payload):
+def _accept(feature, validation, payload, store):
     """Record the user's sign-off on the current checked or verified result.
 
     Scaffold cannot authenticate a person: Pi confirms the user's approval and retains it as a stored
@@ -107,7 +103,16 @@ def _accept(feature, validation, payload):
     require(binding["task_revision"] == feature.get("task_revision", 0), "Task graph changed")
     require(binding["head"] == feature["head"] and feature["base"] == binding["baseline"],
             "The validated head is no longer the ledger's recorded head")
-    eligible(feature)
+    eligible(feature, store)
+    if "attestation" in finished:
+        claim = conditions.Attestation.parse(finished["attestation"])
+        require(claim.evidence == (finished["result"]["reference"],)
+                and conditions.preview(store, feature, {
+                    "schema": conditions.SCHEMA, "condition": finished["attestation"]["condition"],
+                    "history": [finished["attestation"]],
+                }) == "satisfied", "Current validation attestation required")
+    else:
+        store.get_artifact(refs.artifact_name(finished["result"]["reference"]))
     event = {"event": "accepted", "attempt_id": attempt, "binding": copy.deepcopy(binding),
              "approval": payload["approval"], "from_status": validation["status"],
              "recorded_at": datetime.now(UTC).isoformat()}
@@ -117,7 +122,7 @@ def _accept(feature, validation, payload):
     validation["status"] = "accepted"
 
 
-def transition(feature, action, payload):
+def transition(feature, action, payload, store):
     require(isinstance(payload, dict), "Validation payload must be an object")
     validation = feature.setdefault("validation", {"history": [], "current": None})
     if action == "validation-invalidate":
@@ -127,10 +132,12 @@ def transition(feature, action, payload):
         validation.update(current=None, status="awaiting_validation")
         return
     if action == "validation-accept":
-        _accept(feature, validation, payload)
+        _accept(feature, validation, payload, store)
         return
     if action == "validation-start":
-        require(set(payload) == {"attempt_id", "binding"}, "Expected attempt_id and binding")
+        require(set(payload) - {"policy"} == {"attempt_id", "binding"}, "Expected attempt_id and binding")
+        if "policy" in payload:
+            validation_policy.validate(payload["policy"])
         binding = payload["binding"]
         require(isinstance(binding, dict) and set(binding) == BINDING, "Invalid validation binding")
         require(all(isinstance(binding[k], str) and binding[k] for k in BINDING - {"task_revision"}),
@@ -144,7 +151,9 @@ def transition(feature, action, payload):
         require(feature["base"] == binding["baseline"],
                 "Validation baseline must be the ledger's history base (the fork point, "
                 "or the commit the history was last rebased onto)")
-        eligible(feature)
+        if "policy" in payload:
+            require(binding["branch"] == feature["branch"], "Validation branch mismatch")
+        eligible(feature, store)
         require(
             binding["head"] == feature["head"],
             "Validation head must match the ledger's recorded history head; "
@@ -154,7 +163,8 @@ def transition(feature, action, payload):
         require(isinstance(attempt, str) and bool(attempt.strip()), "attempt_id required")
         existing = next((h for h in validation["history"] if h.get("attempt_id") == attempt), None)
         if existing:
-            require(existing.get("binding") == binding, "Attempt identity conflict")
+            require(existing.get("binding") == binding and existing.get("policy") == payload.get("policy"),
+                    "Attempt identity conflict")
             return
         validation["history"].append({"event": "started", **copy.deepcopy(payload),
                                       "recorded_at": datetime.now(UTC).isoformat()})
@@ -162,8 +172,6 @@ def transition(feature, action, payload):
         return
     require(set(payload) == {"schema", "attempt_id", "binding", "status", "reference", "checks", "review", "message"},
             "Invalid feature result fields")
-    schema = payload["schema"]
-    require(isinstance(schema, str) and schema in PASSED_STATUS, "Unsupported feature result schema")
     status = payload["status"]
     require(status in {"PASSED", "NEEDS_DESIGN", "BLOCKED"}, "Invalid final validation status")
     require(isinstance(payload["reference"], str) and REF.fullmatch(payload["reference"]),
@@ -178,27 +186,17 @@ def transition(feature, action, payload):
     require(started and started["binding"] == payload["binding"]
             and validation["current"] == payload["attempt_id"], "No matching active validation intent")
     require(payload["binding"]["task_revision"] == feature.get("task_revision", 0), "Task graph changed")
+    policy = validation_policy.assess(started, payload)
     if status == "PASSED":
-        eligible(feature)
-        checks = payload["checks"]
-        require(isinstance(checks, list) and len(checks) >= 2
-                and {"build", "test"} <= {c.get("name") for c in checks if isinstance(c, dict)}
-                and all(isinstance(c, dict) and type(c.get("exit_code")) is int
-                        and c["exit_code"] == 0 and c.get("meaningful") is True for c in checks),
-                "Successful meaningful full build/test results required")
-        review = payload["review"]
-        if schema == CHECKS_SCHEMA:
-            require(review is None, "A checks-only result carries no review")
-        else:
-            require(isinstance(review, dict) and review.get("schema") == "review.result/v1"
-                    and review.get("status") == "APPROVED" and review.get("reason") == "REVIEW_COMPLETED"
-                    and review.get("baseRef") == payload["binding"]["baseline"]
-                    and review.get("headRef") == payload["binding"]["head"]
-                    and bool(review.get("review_id")), "Matching independent feature review required")
-    elif schema == CHECKS_SCHEMA:
-        require(payload["review"] is None, "A checks-only result carries no review")
+        eligible(feature, store)
+    kind = "verified" if policy["review"] else "checked"
+    claim = conditions.attest(
+        store, feature, None, "feature-" + kind, len(validation["history"]),
+        {"attempt_id": payload["attempt_id"], "binding": payload["binding"], "policy": policy},
+        policy["issuer"], "passed" if status == "PASSED" else "failed", payload["reference"],
+    )
     validation["history"].append({"event": "finished", "attempt_id": payload["attempt_id"],
-                                  "result": copy.deepcopy(payload),
+                                  "result": copy.deepcopy(payload), "attestation": claim,
                                   "recorded_at": datetime.now(UTC).isoformat()})
-    validation["status"] = {"PASSED": PASSED_STATUS[schema], "NEEDS_DESIGN": "failed", "BLOCKED": "blocked"}[status]
+    validation["status"] = {"PASSED": kind, "NEEDS_DESIGN": "failed", "BLOCKED": "blocked"}[status]
     validation["reference"] = payload["reference"]
