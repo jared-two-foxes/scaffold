@@ -61,6 +61,7 @@ _GROUPS: dict[str, tuple[str, dict[str, tuple[str, str]]]] = {
             "failure-record": ("failure-record", "Append a delivery failure"),
             "artifact-put": ("artifact-put", "Store a content-addressed artifact"),
             "artifact-get": ("artifact-get", "Read a content-addressed artifact"),
+            "condition-preview": ("condition-preview", "Preview supplied condition history"),
         },
     ),
 }

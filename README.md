@@ -4,7 +4,7 @@ Scaffold is a deterministic task-management CLI for:
 
 - Persisting recursive, dependency-aware feature tasks and supplied verification records
 
-[Proposed conditions, attestations and evidence contract](docs/conditions-and-attestations.md) (BOT-179)
+[Conditions, attestations and evidence preview](docs/conditions-and-attestations.md) (BOT-179)
 
 ## Installation
 

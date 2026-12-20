@@ -227,3 +227,50 @@ def test_attempt_record_requires_a_task_on_the_command_line(tmp_path, action):
         text=True,
     )
     assert result.returncode == 2 and "--task" in result.stderr
+
+
+def test_condition_preview_is_read_only_and_bound_to_current_graph(tmp_path):
+    args = feature_args("--input", "-")
+    run(tmp_path, "init", *args, payload=FEATURE)
+    feature = run(tmp_path, "list", *feature_args())["feature"]
+    subject = {
+        "feature_id": "F1",
+        "instance_id": feature["workflow"]["instance_id"],
+        "task_id": "F1",
+    }
+
+    def put(value):
+        canonical = json.loads(ledger.canonical(value))
+        return run(tmp_path, "artifact-put", *args, payload=canonical)["reference"]
+
+    manifest = dict(
+        subject=subject,
+        id="checks",
+        task_revision=feature["task_revision"],
+        generation=1,
+        direction_scope=feature["direction_scope"],
+        definition="Run checks",
+        required_set_version="1",
+        bindings={"baseline": FEATURE["baseline"]},
+    )
+    condition = dict(subject=subject, id="checks", revision=put(manifest))
+    claim = dict(
+        condition=condition, issuer="runner", outcome="passed", evidence=[put({"exit": 0})]
+    )
+    request = dict(schema="scaffold.conditions/v1", condition=condition, history=[claim])
+    command = ("internal", "condition-preview", *args)
+    log = next(tmp_path.rglob("ledger.jsonl"))
+    before = log.read_bytes()
+    assert run(tmp_path, *command, payload=request)["preview"] == "satisfied"
+    for invalid in [
+        dict(request, schema="unknown"),
+        dict(request, extra=True),
+        dict(request, history=[dict(claim, issuer=" ")]),
+        dict(request, history=[dict(claim, outcome="unknown")]),
+        dict(request, history=[dict(claim, evidence="invalid")]),
+        dict(request, condition=dict(condition, subject=dict(subject, instance_id="other"))),
+    ]:
+        assert "error" in run(tmp_path, *command, payload=invalid, ok=False)
+    assert log.read_bytes() == before
+    condition["revision"] = put(dict(manifest, task_revision=feature["task_revision"] + 1))
+    assert "Stale" in run(tmp_path, *command, payload=request, ok=False)["error"]

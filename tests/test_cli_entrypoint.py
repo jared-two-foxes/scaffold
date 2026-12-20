@@ -45,6 +45,7 @@ GROUPED_ROUTES = [
     ("internal", "failure-record", "failure-record"),
     ("internal", "artifact-put", "artifact-put"),
     ("internal", "artifact-get", "artifact-get"),
+    ("internal", "condition-preview", "condition-preview"),
 ]
 
 

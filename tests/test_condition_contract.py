@@ -1,51 +1,11 @@
-"""BOT-179 executable specification for already admitted records, outside the CLI."""
+"""Contract tests for the projection of already admitted condition records."""
 
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 import pytest
 
 from ticket_pipeline.lib import ledger, refs
-
-
-@dataclass(frozen=True)
-class Subject:
-    feature_id: str
-    instance_id: str
-    task_id: str | None
-
-
-@dataclass(frozen=True)
-class Condition:
-    subject: Subject
-    id: str
-    revision: str
-
-
-@dataclass(frozen=True)
-class Attestation:
-    condition: Condition
-    issuer: str
-    outcome: str
-    evidence: tuple[str, ...]
-
-
-def project(store, active, history):
-    store.get_artifact(refs.artifact_name(active.revision))
-    current = {}
-    for claim in history:
-        if claim.condition == active:
-            current[claim.issuer] = claim
-    for claim in current.values():
-        if not claim.evidence or len(set(claim.evidence)) != len(claim.evidence):
-            raise ValueError("Expected distinct evidence references")
-        for ref in claim.evidence:
-            store.get_artifact(refs.artifact_name(ref))
-    outcomes = {claim.outcome for claim in current.values()}
-    if outcomes - {"passed", "failed", "withdrawn"}:
-        raise ValueError("Unknown outcome")
-    if "failed" in outcomes:
-        return "failed"
-    return "satisfied" if "passed" in outcomes else "pending"
+from ticket_pipeline.lib.conditions import Attestation, Condition, Subject, project
 
 
 @pytest.fixture

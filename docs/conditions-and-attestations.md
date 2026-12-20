@@ -1,6 +1,6 @@
 # Conditions, attestations and evidence
 
-BOT-179 · Proposed v1 contract. The CLI and its completion rules remain unchanged.
+BOT-179 · Version 1 read-only preview. Existing completion rules remain unchanged.
 [Executable examples](../tests/test_condition_contract.py) exercise the proposed
 read model against real Scaffold artifacts.
 
@@ -44,6 +44,37 @@ reuse after a revert. For delivery, bind design, requirements, plan digest,
 baseline, branch, head, tree and relevant environment inputs. The consumer
 must refresh external bindings before relying on a result. Scaffold compares
 the active manifest reference and graph identity under lock on append.
+
+## Try the read-only preview
+
+Run `scaffold internal condition-preview --feature F1 --input request.json`.
+The [CLI integration test](../tests/test_cli_ledger.py) builds a complete
+request using real artifacts. Supply exactly three fields.
+
+- `schema` is `scaffold.conditions/v1`.
+- `condition` is one Condition as defined above.
+- `history` is an array of Attestations in oldest-first order.
+
+Retrieve the feature with `scaffold list --feature F1`. Copy its
+`workflow.instance_id`, `task_revision` and `direction_scope` into the
+appropriate fields. Store the manifest with `scaffold internal artifact-put`
+using recursively sorted keys. Its returned reference becomes the condition's
+revision. The manifest contains exactly these fields.
+
+| Fields | Values |
+| --- | --- |
+| subject, id | Same values as the condition |
+| task_revision, generation | Nonnegative integers |
+| direction_scope | Current feature definition digest |
+| definition, required_set_version | Nonempty strings |
+| bindings | Object containing consumer-specific inputs |
+
+The response contains `schema_version` and `preview`. The preview checks
+the live graph, manifest and each issuer's latest matching evidence. It
+ignores unrelated revisions and superseded evidence. Callers supply the
+history and generation, so the result cannot establish completeness,
+monotonicity, external input freshness or issuer authority. It writes no
+claims, grants no approval and has no effect on delivery.
 
 ## Projection and safety
 
