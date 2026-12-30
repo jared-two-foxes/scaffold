@@ -43,6 +43,7 @@ GROUPED_ROUTES = [
     ("internal", "validation-invalidate", "validation-invalidate"),
     ("internal", "validation-accept", "validation-accept"),
     ("internal", "failure-record", "failure-record"),
+    ("internal", "review-record", "review-record"),
     ("internal", "artifact-put", "artifact-put"),
     ("internal", "artifact-get", "artifact-get"),
     ("internal", "condition-preview", "condition-preview"),

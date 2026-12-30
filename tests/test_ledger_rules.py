@@ -687,3 +687,16 @@ def test_validation_binds_to_the_history_base_not_the_original_baseline(fresh):
     operate(
         "validation-start", "F1", {"attempt_id": "x", "binding": {**binding, "baseline": upstream}}
     )
+
+
+def test_independent_review_cannot_replace_validation(fresh):
+    before = feature()
+    artifact = operate("artifact-put", "F1", {
+        "schema": "pi.feature-attempt/v1",
+        "kind": "independent-review",
+        "instanceId": before["workflow"]["instance_id"],
+        "binding": {},
+    })
+    with pytest.raises(ValueError, match="Independent review"):
+        operate("review-record", "F1", {"reference": artifact["reference"]})
+    assert feature() == before

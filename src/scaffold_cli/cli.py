@@ -59,6 +59,7 @@ _GROUPS: dict[str, tuple[str, dict[str, tuple[str, str]]]] = {
             "validation-invalidate": ("validation-invalidate", "Invalidate current validation"),
             "validation-accept": ("validation-accept", "Record user sign-off"),
             "failure-record": ("failure-record", "Append a delivery failure"),
+            "review-record": ("review-record", "Index an independent feature assessment"),
             "artifact-put": ("artifact-put", "Store a content-addressed artifact"),
             "artifact-get": ("artifact-get", "Read a content-addressed artifact"),
             "condition-preview": ("condition-preview", "Preview supplied condition history"),

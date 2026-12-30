@@ -237,6 +237,13 @@ with `artifact-get`. Actions that cite a reference (`attempt-record`, `history-f
 `history-rewrite`, `issue-resume`, `validation-record`, `failure-record`, a suspension
 reference in `design-reopen`) reject one that is not stored.
 
+Independent assessments are separate from validation. After storing the assessment
+artifact, the pipeline calls `scaffold internal review-record --feature F --input -`
+with its reference. Scaffold checks the feature instance, current passing validation,
+binding, evidence and previous review reference before appending to `reviews`.
+The original checks and completion status stay intact. Earlier assessments remain
+available after the feature changes.
+
 Rules Scaffold enforces on the ledger:
 
 - `direction-approve --input -` takes `{scope_digest, capabilities?}`. Scaffold computes the
