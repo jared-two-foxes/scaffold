@@ -25,7 +25,7 @@ from ticket_pipeline.lib import (
 )
 
 VERSION = 3
-ARTIFACT_ACTIONS = {"artifact-put", "artifact-get"}
+ARTIFACT_ACTIONS = {"artifact-put", "artifact-get", "review-record"}
 
 
 def _artifact_references(action: str, payload: object) -> list[object]:
@@ -318,6 +318,43 @@ def operate(
                 isinstance(payload, dict) and set(payload) == {"reference"}, "reference required"
             )
             blob = led.get_artifact(refs.artifact_name(payload["reference"]))
+            if action == "review-record":
+                record = json.loads(blob)
+                refs.require(isinstance(record, dict), "Expected review artifact")
+                binding = record.get("binding")
+                validation = feature.get("validation", {})
+                finished = next(
+                    (
+                        event
+                        for event in reversed(validation.get("history", []))
+                        if event["event"] == "finished"
+                        and event["attempt_id"] == validation.get("current")
+                    ),
+                    None,
+                )
+                reviews = feature.setdefault("reviews", [])
+                refs.require(
+                    record.get("schema") == "pi.feature-attempt/v1"
+                    and record.get("kind") == "independent-review"
+                    and record.get("instanceId") == feature["workflow"]["instance_id"]
+                    and finished is not None
+                    and validation["status"] in {"checked", "verified"}
+                    and record.get("validation") == validation["current"]
+                    and finished["result"]["reference"] == record.get("evidence")
+                    and isinstance(binding, dict)
+                    and binding == finished["result"]["binding"]
+                    and binding.get("branch") == feature["branch"]
+                    and binding.get("feature_id") == feature_id
+                    and binding.get("head") == feature["head"]
+                    and binding.get("baseline") == feature["base"]
+                    and binding.get("design_ref") == feature["design_ref"]
+                    and binding.get("task_revision") == feature["task_revision"]
+                    and record.get("previous") == (reviews[-1] if reviews else None),
+                    "Independent review no longer matches the feature",
+                )
+                reviews.append(payload["reference"])
+                commit()
+                return {"schema_version": VERSION, "reference": payload["reference"]}
             return {"schema_version": VERSION, "artifact": json.loads(blob)}
         for reference in _artifact_references(action, payload):
             if refs.is_reference(reference):
